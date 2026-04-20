@@ -130,8 +130,93 @@ int tree_serialize(const Tree *tree, void **data_out, size_t *len_out) {
 //
 // Returns 0 on success, -1 on error.
 int tree_from_index(ObjectID *id_out) {
-    // TODO: Implement recursive tree building
-    // (See Lab Appendix for logical steps)
-    (void)id_out;
-    return -1;
+    Index idx;
+    if (index_load(&idx) != 0) return -1;
+
+    Tree root = {0};
+
+    // Track processed directories
+    char processed_dirs[256][256];
+    int dir_count = 0;
+
+    for (int i = 0; i < idx.count; i++) {
+        IndexEntry *ie = &idx.entries[i];
+
+        char *slash = strchr(ie->path, '/');
+
+        if (!slash) {
+            // Top-level file
+            TreeEntry *te = &root.entries[root.count++];
+            te->mode = ie->mode;
+            strcpy(te->name, ie->path);
+            te->hash = ie->hash;
+        } else {
+            // Directory case
+            char dirname[256];
+            size_t len = slash - ie->path;
+            strncpy(dirname, ie->path, len);
+            dirname[len] = '\0';
+
+            // Check if already processed
+            int exists = 0;
+            for (int d = 0; d < dir_count; d++) {
+                if (strcmp(processed_dirs[d], dirname) == 0) {
+                    exists = 1;
+                    break;
+                }
+            }
+            if (exists) continue;
+
+            strcpy(processed_dirs[dir_count++], dirname);
+
+            // Build subtree
+            Tree subtree = {0};
+
+            for (int j = 0; j < idx.count; j++) {
+                IndexEntry *ie2 = &idx.entries[j];
+
+                if (strncmp(ie2->path, dirname, len) == 0 && ie2->path[len] == '/') {
+                    const char *subname = ie2->path + len + 1;
+
+                    if (strchr(subname, '/') != NULL) continue;
+
+                    TreeEntry *te = &subtree.entries[subtree.count++];
+                    te->mode = ie2->mode;
+                    strcpy(te->name, subname);
+                    te->hash = ie2->hash;
+                }
+            }
+
+            void *sub_data = NULL;
+            size_t sub_len = 0;
+            ObjectID sub_id;
+
+            if (tree_serialize(&subtree, &sub_data, &sub_len) != 0) return -1;
+            if (object_write(OBJ_TREE, sub_data, sub_len, &sub_id) != 0) {
+                free(sub_data);
+                return -1;
+            }
+
+            free(sub_data);
+
+            // Add directory to root
+            TreeEntry *te = &root.entries[root.count++];
+            te->mode = MODE_DIR;
+            strcpy(te->name, dirname);
+            te->hash = sub_id;
+        }
+    }
+
+    void *data = NULL;
+    size_t len = 0;
+
+    if (tree_serialize(&root, &data, &len) != 0) return -1;
+
+    if (object_write(OBJ_TREE, data, len, id_out) != 0) {
+        free(data);
+        return -1;
+    }
+
+    free(data);
+    return 0;
 }
