@@ -7,8 +7,8 @@ LDFLAGS = -lcrypto
 SRCS = object.c tree.c index.c commit.c pes.c
 OBJS = $(SRCS:.c=.o)
 
-pes: $(OBJS)
-	$(CC) -o $@ $^ $(LDFLAGS)
+pes: pes.o object.o tree.o index.o commit.o
+	gcc -o pes pes.o object.o tree.o index.o commit.o -lcrypto
 
 %.o: %.c pes.h
 	$(CC) $(CFLAGS) -c $< -o $@
